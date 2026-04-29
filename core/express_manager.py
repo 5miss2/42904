@@ -323,8 +323,8 @@ class ExpressManager:
             validate_only=True
         )
         
-        # 生成预览的取件码（不占用实际取件码）
-        preview_code = self.code_generator.generate_code()
+        # 生成预览的取件码（不检查数据库，仅用于显示）
+        preview_code = self.code_generator.generate_preview_code()
         
         return {
             'is_valid': result.is_success,

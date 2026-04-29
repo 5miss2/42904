@@ -1,5 +1,6 @@
 import random
 import string
+import time
 from typing import Optional
 import sys
 import os
@@ -83,7 +84,6 @@ class PickupCodeGenerator:
             attempts += 1
         
         # 最后的 fallback，使用时间戳的一部分
-        import time
         timestamp = str(int(time.time()))
         return timestamp[-self.code_length:]
     
@@ -120,3 +120,12 @@ class PickupCodeGenerator:
         for _ in range(count):
             codes.append(self.generate_code())
         return codes
+    
+    def generate_preview_code(self) -> str:
+        """
+        生成预览用的取件码（不检查数据库唯一性，仅用于预览显示）
+        
+        返回:
+            随机取件码（仅用于预览）
+        """
+        return self._generate_random_code()

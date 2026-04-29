@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import Enum
+from typing import Any, Optional
 
 class Status(Enum):
     """快递状态枚举"""
@@ -61,13 +62,66 @@ class Express:
         }
     
     @classmethod
+    def _parse_datetime(cls, value: Any) -> Optional[datetime]:
+        """
+        解析时间值，支持多种格式和类型
+        
+        参数:
+            value: 时间值（可以是 datetime 对象、字符串或 None）
+            
+        返回:
+            datetime 对象或 None
+        """
+        if value is None:
+            return None
+        
+        if isinstance(value, datetime):
+            return value
+        
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+            
+            # 尝试多种时间格式
+            formats = [
+                '%Y-%m-%d %H:%M:%S',
+                '%Y-%m-%d %H:%M',
+                '%Y-%m-%d',
+                '%Y/%m/%d %H:%M:%S',
+                '%Y/%m/%d %H:%M',
+                '%Y/%m/%d',
+            ]
+            
+            for fmt in formats:
+                try:
+                    return datetime.strptime(value, fmt)
+                except ValueError:
+                    continue
+            
+            # 如果所有格式都不匹配，返回 None 而不是抛出异常
+            return None
+        
+        return None
+    
+    @classmethod
     def from_dict(cls, data):
         """从字典创建对象"""
-        arrival_time = datetime.strptime(data['arrival_time'], '%Y-%m-%d %H:%M:%S') if data.get('arrival_time') else None
-        pickup_time = datetime.strptime(data['pickup_time'], '%Y-%m-%d %H:%M:%S') if data.get('pickup_time') else None
+        arrival_time = cls._parse_datetime(data.get('arrival_time'))
+        pickup_time = cls._parse_datetime(data.get('pickup_time'))
         
         # 支持 'id' 和 'express_id' 两种字段名
         express_id = data.get('express_id') or data.get('id')
+        
+        # 解析状态（支持字符串和 Status 枚举）
+        status_value = data.get('status', Status.PENDING.value)
+        if isinstance(status_value, Status):
+            status = status_value
+        else:
+            try:
+                status = Status(status_value)
+            except ValueError:
+                status = Status.PENDING
         
         return cls(
             express_id=express_id,
@@ -75,7 +129,7 @@ class Express:
             recipient_name=data.get('recipient_name', ''),
             recipient_phone=data.get('recipient_phone', ''),
             pickup_code=data.get('pickup_code', ''),
-            status=Status(data.get('status', Status.PENDING.value)),
+            status=status,
             arrival_time=arrival_time,
             pickup_time=pickup_time,
             cabinet_number=data.get('cabinet_number', ''),
