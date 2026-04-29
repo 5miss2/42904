@@ -18,9 +18,12 @@ from core import (
     PickupCodeGenerator, 
     ReminderService, 
     LostHandler, 
-    StatisticsService
+    StatisticsService,
+    RegistrationResult,
+    BatchRegistrationResult
 )
 from database import Express, Status, DBManager
+from utils import DataValidator
 import config
 
 class ExpressDeliverySystem:
@@ -44,13 +47,14 @@ class ExpressDeliverySystem:
         print(f"      {config.SYSTEM['name']} v{config.SYSTEM['version']}")
         print("="*60)
         print("  功能列表：")
-        print("  1. 快递入库登记")
+        print("  1. 快递入库登记（增强版）")
         print("  2. 快递取件")
         print("  3. 快递查询")
-        print("  4. 逾期提醒管理")
-        print("  5. 遗失处理")
-        print("  6. 统计分析")
-        print("  7. 批量操作")
+        print("  4. 入库历史记录")
+        print("  5. 逾期提醒管理")
+        print("  6. 遗失处理")
+        print("  7. 统计分析")
+        print("  8. 批量操作")
         print("  0. 退出系统")
         print("="*60 + "\n")
     
@@ -74,12 +78,14 @@ class ExpressDeliverySystem:
                 elif choice == '3':
                     self.express_query()
                 elif choice == '4':
-                    self.overdue_reminder()
+                    self.registration_history()
                 elif choice == '5':
-                    self.lost_handling()
+                    self.overdue_reminder()
                 elif choice == '6':
-                    self.statistics_analysis()
+                    self.lost_handling()
                 elif choice == '7':
+                    self.statistics_analysis()
+                elif choice == '8':
                     self.batch_operations()
                 elif choice == '0':
                     print("\n感谢使用快递代收管理系统，再见！")
@@ -96,13 +102,36 @@ class ExpressDeliverySystem:
                 input("按回车键继续...")
     
     def express_registration(self):
-        """快递入库登记"""
+        """快递入库登记（增强版）"""
         self.clear_screen()
         print("\n" + "="*60)
-        print("               快递入库登记")
+        print("            快递入库登记（增强版）")
         print("="*60 + "\n")
         
-        print("请输入快递信息（输入 'q' 返回主菜单）：\n")
+        print("功能说明：")
+        print("  ✓ 自动数据验证（快递单号、手机号格式）")
+        print("  ✓ 自动识别快递公司")
+        print("  ✓ 支持验证预览模式")
+        print("  ✓ 标准化输入格式\n")
+        
+        print("请选择操作模式：")
+        print("1. 直接登记（验证后直接入库）")
+        print("2. 验证预览（先验证，确认后再入库）")
+        print("0. 返回主菜单")
+        
+        mode_choice = input("\n请选择模式：").strip()
+        
+        if mode_choice == '0':
+            return
+        
+        if mode_choice not in ['1', '2']:
+            print("无效的选择！")
+            input("按回车键继续...")
+            return
+        
+        print("\n" + "-"*60)
+        print("请输入快递信息（输入 'q' 返回主菜单）：")
+        print("-"*60 + "\n")
         
         while True:
             express_number = input("快递单号：").strip()
@@ -114,51 +143,270 @@ class ExpressDeliverySystem:
                 continue
             
             recipient_name = input("收件人姓名：").strip()
+            if recipient_name.lower() == 'q':
+                return
+            
             if not recipient_name:
                 print("收件人姓名不能为空，请重新输入。")
                 continue
             
             recipient_phone = input("收件人电话：").strip()
+            if recipient_phone.lower() == 'q':
+                return
+            
             if not recipient_phone:
                 print("收件人电话不能为空，请重新输入。")
                 continue
             
             cabinet_number = input("柜号（可选）：").strip()
+            if cabinet_number.lower() == 'q':
+                cabinet_number = ''
+            
             notes = input("备注（可选）：").strip()
+            if notes.lower() == 'q':
+                notes = ''
             
             try:
-                # 登记快递
-                express = self.express_manager.register_express(
+                if mode_choice == '2':
+                    # 验证预览模式
+                    print("\n" + "-"*60)
+                    print("正在验证数据...")
+                    
+                    preview_result = self.express_manager.validate_and_preview(
+                        express_number=express_number,
+                        recipient_name=recipient_name,
+                        recipient_phone=recipient_phone,
+                        cabinet_number=cabinet_number
+                    )
+                    
+                    # 显示验证结果
+                    if preview_result['warnings']:
+                        print("\n⚠️  警告信息：")
+                        for warning in preview_result['warnings']:
+                            print(f"   - {warning}")
+                    
+                    if not preview_result['is_valid']:
+                        print("\n❌ 验证失败：")
+                        for error in preview_result['errors']:
+                            print(f"   - {error}")
+                        
+                        retry_choice = input("\n是否重新输入？（y/n）：").strip().lower()
+                        if retry_choice != 'y':
+                            return
+                        print("\n" + "-"*60 + "\n")
+                        continue
+                    
+                    # 显示预览信息
+                    print("\n✅ 验证通过！预览信息：")
+                    print("-"*60)
+                    preview = preview_result['preview']
+                    print(f"快递单号：{preview['express_number']}")
+                    print(f"收件人：{preview['recipient_name']}")
+                    print(f"联系电话：{preview['recipient_phone']}")
+                    print(f"柜号：{preview['cabinet_number'] if preview['cabinet_number'] else '未设置'}")
+                    if preview_result['express_company']:
+                        print(f"快递公司：{preview_result['express_company']['name']}")
+                    print(f"预计取件码：{preview['preview_pickup_code']}（预览用）")
+                    print(f"预计入库时间：{preview['estimated_arrival_time']}")
+                    print("-"*60)
+                    
+                    # 确认是否入库
+                    confirm = input("\n确认无误，是否入库？（y/n）：").strip().lower()
+                    if confirm != 'y':
+                        print("已取消入库。")
+                        continue_choice = input("\n是否继续登记？（y/n）：").strip().lower()
+                        if continue_choice != 'y':
+                            return
+                        print("\n" + "-"*60 + "\n")
+                        continue
+                
+                # 执行入库（模式1直接执行，模式2确认后执行）
+                result = self.express_manager.register_express(
                     express_number=express_number,
                     recipient_name=recipient_name,
                     recipient_phone=recipient_phone,
                     cabinet_number=cabinet_number,
                     operator=self.current_operator,
-                    notes=notes
+                    notes=notes,
+                    validate_only=False
                 )
                 
-                print("\n" + "-"*60)
-                print("快递入库成功！")
-                print(f"快递单号：{express.express_number}")
-                print(f"收件人：{express.recipient_name}")
-                print(f"联系电话：{express.recipient_phone}")
-                print(f"取件码：{express.pickup_code}")
-                print(f"柜号：{express.cabinet_number if express.cabinet_number else '未设置'}")
-                print(f"入库时间：{express.arrival_time.strftime('%Y-%m-%d %H:%M:%S') if isinstance(express.arrival_time, datetime) else express.arrival_time}")
-                print("-"*60 + "\n")
+                if result.is_success:
+                    express = result.express
+                    
+                    # 显示警告信息（如果有）
+                    if result.warnings:
+                        print("\n⚠️  提示信息：")
+                        for warning in result.warnings:
+                            print(f"   - {warning}")
+                    
+                    # 显示成功信息
+                    print("\n" + "="*60)
+                    print("✅ 快递入库成功！")
+                    print("="*60)
+                    print(f"快递单号：{express.express_number}")
+                    print(f"收件人：{express.recipient_name}")
+                    print(f"联系电话：{express.recipient_phone}")
+                    print(f"取件码：{express.pickup_code}")
+                    print(f"柜号：{express.cabinet_number if express.cabinet_number else '未设置'}")
+                    if result.express_company:
+                        print(f"快递公司：{result.express_company['name']}")
+                    print(f"入库时间：{express.arrival_time.strftime('%Y-%m-%d %H:%M:%S') if isinstance(express.arrival_time, datetime) else express.arrival_time}")
+                    print("="*60)
+                    
+                else:
+                    print("\n❌ 入库失败：")
+                    for error in result.errors:
+                        print(f"   - {error}")
+                    
+                    if result.warnings:
+                        print("\n⚠️  警告信息：")
+                        for warning in result.warnings:
+                            print(f"   - {warning}")
                 
                 # 询问是否继续登记
-                continue_choice = input("是否继续登记快递？（y/n）：").strip().lower()
+                continue_choice = input("\n是否继续登记快递？（y/n）：").strip().lower()
                 if continue_choice != 'y':
                     return
                 
                 print("\n" + "-"*60 + "\n")
                 
             except Exception as e:
-                print(f"\n登记失败：{e}")
+                print(f"\n❌ 发生错误：{e}")
                 retry_choice = input("是否重新输入？（y/n）：").strip().lower()
                 if retry_choice != 'y':
                     return
+    
+    def registration_history(self):
+        """入库历史记录查询"""
+        self.clear_screen()
+        print("\n" + "="*60)
+        print("               入库历史记录查询")
+        print("="*60 + "\n")
+        
+        print("请选择查询方式：")
+        print("1. 查看今日入库记录")
+        print("2. 查看今日入库统计（按快递公司）")
+        print("3. 查看最近100条入库记录")
+        print("0. 返回主菜单")
+        
+        choice = input("\n请选择：").strip()
+        
+        if choice == '0':
+            return
+        
+        try:
+            if choice == '1':
+                # 查看今日入库记录
+                print("\n正在查询今日入库记录...")
+                today_stats = self.express_manager.get_daily_registration_stats()
+                
+                express_list = today_stats['express_list']
+                
+                if not express_list:
+                    print("\n今日暂无入库记录。")
+                else:
+                    print(f"\n今日入库记录（共 {today_stats['total_count']} 条）：")
+                    
+                    # 显示列表
+                    print("\n" + "-"*100)
+                    print(f"{'序号':<4} {'快递单号':<20} {'收件人':<10} {'电话':<12} {'取件码':<8} {'状态':<8} {'快递公司':<10}")
+                    print("-"*100)
+                    
+                    for i, express_dict in enumerate(express_list, 1):
+                        # 识别快递公司
+                        company = DataValidator.identify_express_company(express_dict['express_number'])
+                        company_name = company['name'] if company else '未知'
+                        
+                        print(f"{i:<4} {express_dict['express_number']:<20} {express_dict['recipient_name']:<10} {express_dict['recipient_phone']:<12} {express_dict['pickup_code']:<8} {express_dict['status']:<8} {company_name:<10}")
+                    
+                    print("-"*100)
+                    
+                    # 查看详细信息
+                    detail_choice = input("\n是否查看某条记录的详细信息？（输入序号或 'q' 返回）：").strip()
+                    if detail_choice.lower() != 'q':
+                        try:
+                            index = int(detail_choice) - 1
+                            if 0 <= index < len(express_list):
+                                express_dict = express_list[index]
+                                print("\n" + "="*60)
+                                print("               快递详细信息")
+                                print("="*60)
+                                print(f"快递单号：{express_dict['express_number']}")
+                                print(f"收件人：{express_dict['recipient_name']}")
+                                print(f"联系电话：{express_dict['recipient_phone']}")
+                                print(f"取件码：{express_dict['pickup_code']}")
+                                print(f"状态：{express_dict['status']}")
+                                print(f"柜号：{express_dict['cabinet_number'] if express_dict['cabinet_number'] else '未设置'}")
+                                print(f"入库时间：{express_dict['arrival_time']}")
+                                if express_dict['pickup_time']:
+                                    print(f"取件时间：{express_dict['pickup_time']}")
+                                print(f"操作员：{express_dict['operator'] if express_dict['operator'] else '未记录'}")
+                                if express_dict['notes']:
+                                    print(f"备注：{express_dict['notes']}")
+                                print("="*60)
+                            else:
+                                print("无效的序号！")
+                        except ValueError:
+                            print("请输入有效的数字！")
+            
+            elif choice == '2':
+                # 查看今日入库统计
+                print("\n正在查询今日入库统计...")
+                today_stats = self.express_manager.get_daily_registration_stats()
+                
+                print("\n" + "="*60)
+                print(f"今日入库统计（{today_stats['date']}）")
+                print("="*60)
+                print(f"总入库数量：{today_stats['total_count']} 件")
+                
+                if today_stats['by_company']:
+                    print("\n按快递公司统计：")
+                    print("-"*40)
+                    print(f"{'快递公司':<15} {'数量':<8} {'占比':<10}")
+                    print("-"*40)
+                    
+                    total = today_stats['total_count']
+                    for code, info in today_stats['by_company'].items():
+                        percentage = (info['count'] / total * 100) if total > 0 else 0
+                        print(f"{info['name']:<15} {info['count']:<8} {percentage:.1f}%")
+                    
+                    print("-"*40)
+                else:
+                    print("\n暂无按快递公司的统计数据。")
+                
+                print("="*60)
+            
+            elif choice == '3':
+                # 查看最近100条入库记录
+                print("\n正在查询最近100条入库记录...")
+                history_list = self.express_manager.get_registration_history(limit=100)
+                
+                if not history_list:
+                    print("\n暂无入库记录。")
+                else:
+                    print(f"\n最近 {len(history_list)} 条入库记录：")
+                    
+                    # 显示列表
+                    print("\n" + "-"*100)
+                    print(f"{'序号':<4} {'快递单号':<20} {'收件人':<10} {'电话':<12} {'取件码':<8} {'状态':<8} {'入库时间':<20}")
+                    print("-"*100)
+                    
+                    for i, express in enumerate(history_list, 1):
+                        arrival_time = express.arrival_time.strftime('%Y-%m-%d %H:%M') if isinstance(express.arrival_time, datetime) else express.arrival_time
+                        print(f"{i:<4} {express.express_number:<20} {express.recipient_name:<10} {express.recipient_phone:<12} {express.pickup_code:<8} {express.status.value:<8} {arrival_time:<20}")
+                    
+                    print("-"*100)
+            
+            else:
+                print("无效的选择！")
+                input("按回车键继续...")
+                return
+        
+        except Exception as e:
+            print(f"\n查询失败：{e}")
+        
+        input("\n按回车键继续...")
     
     def express_pickup(self):
         """快递取件"""
